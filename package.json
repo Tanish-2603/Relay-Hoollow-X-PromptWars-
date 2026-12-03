@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Relay — turns messy real-world input into verified, safety-checked care actions.",
+  "description": "Relay \u2014 turns messy real-world input into verified, safety-checked care actions.",
   "engines": {
     "node": ">=22.5"
   },
@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.12",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.1",

@@ -1,4 +1,5 @@
-import { SCHEMA, one } from './db.js';
+import { SCHEMA_STATEMENTS } from '../shared/schema.js';
+import { one } from './db.js';
 import { seedWorker } from './seed.js';
 
 let readyPromise = null;
@@ -14,10 +15,7 @@ export function ensureSchema(env) {
         await one(env.DB, 'SELECT COUNT(*) AS n FROM users');
       } catch {
         // D1's exec splits on newlines, so feed it one statement at a time.
-        const statements = SCHEMA.split(';')
-          .map((sql) => sql.trim())
-          .filter(Boolean)
-          .map((sql) => env.DB.prepare(sql));
+        const statements = SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql));
         for (let i = 0; i < statements.length; i += 50) {
           await env.DB.batch(statements.slice(i, i + 50));
         }

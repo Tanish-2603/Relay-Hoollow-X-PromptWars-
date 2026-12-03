@@ -6,6 +6,9 @@ import { getCaseForUser, listCases, runPipeline } from '../analysis.js';
 import { HttpError, asyncRoute, nowIso, token as randomToken } from '../util.js';
 import { buildPacket } from '../../shared/packet.js';
 import { analyzeSchema } from '../../shared/schemas.js';
+import {
+  ACTION_VERBS, FALLBACK_HOLD_MEDICATION, TransitionError, approvalExtras, nextActionStatus, parsePayload, shareExpiry,
+} from '../../shared/actionTransitions.js';
 
 export const casesRouter = express.Router();
 casesRouter.use(authenticate);
@@ -18,7 +21,7 @@ casesRouter.post(
     const input = analyzeSchema.parse(req.body);
     const item = await runPipeline({
       userId: req.user.id,
-      input: input,
+      input,
       ip: req.ip,
     });
     if (!item) throw new HttpError(500, 'ANALYSIS_FAILED', 'The case could not be saved.');
@@ -74,28 +77,43 @@ function ensureShare(caseId) {
     .get(caseId, nowIso());
   if (existing) return existing;
   const shareToken = randomToken(24);
-  const expiresAt = new Date(Date.now() + 72 * 3_600_000).toISOString();
+  const expiresAt = shareExpiry();
   db.prepare('INSERT INTO shares (token, case_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .run(shareToken, caseId, nowIso(), expiresAt);
   return { token: shareToken, expires_at: expiresAt };
 }
 
+/** Records a "Do not take" row once per medicine when the user approves a hold. */
+function recordMedicationGuard(caseId, medication) {
+  const exists = db
+    .prepare(`SELECT id FROM extractions WHERE case_id = ? AND kind = 'guard' AND value = ?`)
+    .get(caseId, medication);
+  if (exists) return;
+  const { position } = db
+    .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS position FROM extractions WHERE case_id = ?')
+    .get(caseId);
+  db.prepare(`INSERT INTO extractions (id, case_id, kind, label, value, confidence, evidence, verified, note, position)
+    VALUES (?, ?, 'guard', 'Do not take', ?, 1, NULL, 1, 'Added by you from a safety finding.', ?)`)
+    .run(randomToken(8), caseId, medication, position);
+}
+
 casesRouter.post('/:id/actions/:actionId/:verb', asyncRoute(async (req, res) => {
-  const verb = req.params.verb;
-  if (!['approve', 'decline', 'complete'].includes(verb)) {
+  // Reject a malformed request before touching the database.
+  if (!ACTION_VERBS.includes(req.params.verb)) {
     throw new HttpError(400, 'BAD_VERB', 'Unknown action transition.');
   }
   const action = actionWithOwnership(req.params.id, req.params.actionId, req.user.id);
   if (!action) throw new HttpError(404, 'NOT_FOUND', 'Action not found.');
 
-  if (action.status === 'declined' && verb !== 'complete') {
-    throw new HttpError(409, 'ALREADY_DECLINED', 'This action was already declined.');
+  let status;
+  try {
+    status = nextActionStatus(action.status, req.params.verb);
+  } catch (err) {
+    if (err instanceof TransitionError) throw new HttpError(err.status, err.code, err.message);
+    throw err;
   }
-  if (action.status === 'completed') {
-    throw new HttpError(409, 'ALREADY_DONE', 'This action is already complete.');
-  }
+  const verb = req.params.verb;
 
-  const payload = action.payload ? JSON.parse(action.payload) : {};
   let link = action.link;
   let extra = null;
 
@@ -104,42 +122,16 @@ casesRouter.post('/:id/actions/:actionId/:verb', asyncRoute(async (req, res) => 
       const share = ensureShare(action.case_id);
       link = `/share/${share.token}`;
       extra = { expiresAt: share.expires_at };
-    }
-    if (action.kind === 'hold_medication') {
-      const medication = payload.medication || 'the flagged medicine';
-      const exists = db
-        .prepare(`SELECT id FROM extractions WHERE case_id = ? AND kind = 'guard' AND value = ?`)
-        .get(action.case_id, medication);
-      if (!exists) {
-        const { position } = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS position FROM extractions WHERE case_id = ?').get(action.case_id);
-        db.prepare(`INSERT INTO extractions (id, case_id, kind, label, value, confidence, evidence, verified, note, position)
-          VALUES (?, ?, 'guard', 'Do not take', ?, 1, NULL, 1, 'Added by you from a safety finding.', ?)`)
-          .run(randomToken(8), action.case_id, medication, position);
-      }
+    } else if (action.kind === 'hold_medication') {
+      const medication = parsePayload(action.payload).medication || FALLBACK_HOLD_MEDICATION;
+      recordMedicationGuard(action.case_id, medication);
       extra = { medication };
-    }
-    if (action.kind === 'appointment') {
-      extra = {
-        draft: `Hello — I'm writing about a case Relay reviewed on ${new Date(itemDate(action.case_id)).toLocaleDateString()}. ${action.detail} Please could we arrange a review?\n\nThe attached handoff has the medicines, allergies and the findings Relay flagged.`,
-      };
-    }
-    if (action.kind === 'social_referral') {
-      extra = {
-        steps: [
-          'Contact the local authority housing team and quote the notice date — keep a photo of the notice.',
-          'Ask the GP surgery about an urgent inhaler supply and a prescription prepayment certificate.',
-          'Ask about a social prescribing link worker; take the handoff link to that first conversation.',
-        ],
-      };
-    }
-    if (action.kind === 'reminder') {
-      extra = {
-        schedule: ['08:00 — morning medicines with food', '20:00 — evening medicines', 'Sunday — weekly pill organiser refill'],
-      };
+    } else {
+      const created = db.prepare('SELECT created_at FROM cases WHERE id = ?').get(action.case_id);
+      extra = approvalExtras(action, { createdAt: created?.created_at });
     }
   }
 
-  const status = verb === 'approve' ? 'approved' : verb === 'decline' ? 'declined' : 'completed';
   db.prepare('UPDATE actions SET status = ?, link = ?, resolved_at = ? WHERE id = ?')
     .run(status, link, nowIso(), action.id);
   db.prepare('UPDATE cases SET updated_at = ? WHERE id = ?').run(nowIso(), action.case_id);
@@ -153,10 +145,6 @@ casesRouter.post('/:id/actions/:actionId/:verb', asyncRoute(async (req, res) => 
 
   res.json({ case: getCaseForUser(action.case_id, req.user.id), extra });
 }));
-
-function itemDate(caseId) {
-  return db.prepare('SELECT created_at FROM cases WHERE id = ?').get(caseId)?.created_at ?? new Date().toISOString();
-}
 
 casesRouter.post('/:id/share', (req, res, next) => {
   const item = getCaseForUser(req.params.id, req.user.id);

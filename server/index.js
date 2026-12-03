@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config, aiMode, ROOT } from './config.js';
-import { initDb } from './db.js';
+import { db, initDb } from './db.js';
 import { csrfGuard } from './auth.js';
 import { authRouter } from './routes/auth.js';
 import { casesRouter } from './routes/cases.js';
@@ -16,7 +16,7 @@ import { HttpError } from './util.js';
 
 export const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', false);
+app.set('trust proxy', config.trustProxy);
 
 // ── Security headers ─────────────────────────────────────────────────────────
 app.use((req, res, next) => {
@@ -105,14 +105,36 @@ app.use((err, req, res, _next) => {
   });
 });
 
+const SHUTDOWN_GRACE_MS = 10_000;
+
 async function start() {
   await initDb();
-  app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host, () => {
     console.log(`\n  Relay API   http://${config.host}:${config.port}`);
     console.log(`  Engine      ${aiMode()}${aiMode() === 'gemini' ? ` (${config.ai.geminiModel})` : ''}`);
     console.log(`  Database    ${path.relative(ROOT, config.dbPath)}`);
-    console.log('  Demo login  demo@relay.health / RelayDemo!2026\n');
+    if (!config.isProd) console.log('  Demo login  demo@relay.health / RelayDemo!2026\n');
   });
+
+  // Stop accepting connections, let in-flight requests finish, then close the
+  // SQLite handle so the WAL is checkpointed. A hard timer guarantees exit.
+  let closing = false;
+  const shutdown = (signal) => {
+    if (closing) return;
+    closing = true;
+    console.log(`[relay] ${signal} received, shutting down`);
+    setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
+    server.close(() => {
+      try {
+        db.close();
+      } catch (err) {
+        console.error('[relay] error closing database', err);
+      }
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 if (process.env.RELAY_NO_LISTEN !== '1') {

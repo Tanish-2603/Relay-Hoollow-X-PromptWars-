@@ -48,6 +48,21 @@ function resolveJwtSecret() {
   return secret;
 }
 
+/**
+ * How many reverse-proxy hops to trust for `req.ip`. Defaults to none, which is
+ * right for a directly exposed process. Behind one proxy (Render, Fly, nginx)
+ * set TRUST_PROXY=1, otherwise every visitor shares the proxy's IP and therefore
+ * one rate-limit bucket. Only a hop count or a named range is accepted: a bare
+ * `true` would trust a client-supplied X-Forwarded-For and let anyone spoof
+ * their IP.
+ */
+export function resolveTrustProxy(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value || value === 'false' || value === 'true') return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value; // e.g. "loopback" or a CIDR list
+}
+
 const explicitPort = Number(process.env.PORT);
 
 export const config = {
@@ -55,6 +70,7 @@ export const config = {
   // Some hosts inject PORT=0; treat anything non-positive as "use our default".
   port: Number.isInteger(explicitPort) && explicitPort > 0 ? explicitPort : 8787,
   host: process.env.HOST || '127.0.0.1',
+  trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
   dbPath: path.resolve(ROOT, process.env.DB_PATH || 'server/data/relay.sqlite'),
   jwtSecret: resolveJwtSecret(),
   sessionTtlMinutes: Number(process.env.SESSION_TTL_MINUTES || 120),

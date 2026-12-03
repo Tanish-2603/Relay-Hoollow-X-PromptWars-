@@ -5,6 +5,9 @@ import { getCaseForUser, listCases, runPipeline } from '../analysis.js';
 import { buildPacket } from '../../shared/packet.js';
 import { ipOf, parsePositive, readJson } from './helpers.js';
 import { analyzeSchema } from '../../shared/schemas.js';
+import {
+  ACTION_VERBS, FALLBACK_HOLD_MEDICATION, TransitionError, approvalExtras, nextActionStatus, parsePayload, shareExpiry,
+} from '../../shared/actionTransitions.js';
 
 export const caseRoutes = new Hono();
 
@@ -59,6 +62,10 @@ caseRoutes.delete('/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+function randomShareToken() {
+  return [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function ensureShare(env, caseId) {
   const existing = await one(
     env.DB,
@@ -68,10 +75,8 @@ async function ensureShare(env, caseId) {
     nowIso(),
   );
   if (existing) return existing;
-  const token = [...crypto.getRandomValues(new Uint8Array(24))]
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  const expiresAt = new Date(Date.now() + 72 * 3_600_000).toISOString();
+  const token = randomShareToken();
+  const expiresAt = shareExpiry();
   await run(
     env.DB,
     'INSERT INTO shares (token, case_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
@@ -83,13 +88,38 @@ async function ensureShare(env, caseId) {
   return { token, expires_at: expiresAt };
 }
 
+/** Records a "Do not take" row once per medicine when the user approves a hold. */
+async function recordMedicationGuard(env, caseId, medication) {
+  const exists = await one(
+    env.DB,
+    "SELECT id FROM extractions WHERE case_id = ? AND kind = 'guard' AND value = ?",
+    caseId,
+    medication,
+  );
+  if (exists) return;
+  const next = await one(
+    env.DB,
+    'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM extractions WHERE case_id = ?',
+    caseId,
+  );
+  await run(
+    env.DB,
+    `INSERT INTO extractions (id, case_id, kind, label, value, confidence, evidence, verified, note, position)
+     VALUES (?, ?, 'guard', 'Do not take', ?, 1, NULL, 1, 'Added by you from a safety finding.', ?)`,
+    uid(),
+    caseId,
+    medication,
+    next?.position ?? 0,
+  );
+}
+
 caseRoutes.post('/:id/actions/:actionId/:verb', async (c) => {
   const user = await requireUser(c.env, c);
   assertCsrf(c, c.env);
   const verb = c.req.param('verb');
-  if (!['approve', 'decline', 'complete'].includes(verb)) {
-    throw new HttpError(400, 'BAD_VERB', 'Unknown action transition.');
-  }
+  // Reject a malformed request before touching the database.
+  if (!ACTION_VERBS.includes(verb)) throw new HttpError(400, 'BAD_VERB', 'Unknown action transition.');
+
   const action = await one(
     c.env.DB,
     `SELECT a.* FROM actions a JOIN cases c ON c.id = a.case_id
@@ -99,14 +129,15 @@ caseRoutes.post('/:id/actions/:actionId/:verb', async (c) => {
     user.id,
   );
   if (!action) throw new HttpError(404, 'NOT_FOUND', 'Action not found.');
-  if (action.status === 'declined' && verb !== 'complete') {
-    throw new HttpError(409, 'ALREADY_DECLINED', 'This action was already declined.');
-  }
-  if (action.status === 'completed') {
-    throw new HttpError(409, 'ALREADY_DONE', 'This action is already complete.');
+
+  let status;
+  try {
+    status = nextActionStatus(action.status, verb);
+  } catch (err) {
+    if (err instanceof TransitionError) throw new HttpError(err.status, err.code, err.message);
+    throw err;
   }
 
-  const payload = action.payload ? JSON.parse(action.payload) : {};
   let link = action.link;
   let extra = null;
 
@@ -115,56 +146,16 @@ caseRoutes.post('/:id/actions/:actionId/:verb', async (c) => {
       const share = await ensureShare(c.env, action.case_id);
       link = `/share/${share.token}`;
       extra = { expiresAt: share.expires_at };
-    }
-    if (action.kind === 'hold_medication') {
-      const medication = payload.medication || 'the flagged medicine';
-      const exists = await one(
-        c.env.DB,
-        "SELECT id FROM extractions WHERE case_id = ? AND kind = 'guard' AND value = ?",
-        action.case_id,
-        medication,
-      );
-      if (!exists) {
-        const max = await one(
-          c.env.DB,
-          'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM extractions WHERE case_id = ?',
-          action.case_id,
-        );
-        await run(
-          c.env.DB,
-          `INSERT INTO extractions (id, case_id, kind, label, value, confidence, evidence, verified, note, position)
-           VALUES (?, ?, 'guard', 'Do not take', ?, 1, NULL, 1, 'Added by you from a safety finding.', ?)`,
-          uid(),
-          action.case_id,
-          medication,
-          max?.position ?? 0,
-        );
-      }
+    } else if (action.kind === 'hold_medication') {
+      const medication = parsePayload(action.payload).medication || FALLBACK_HOLD_MEDICATION;
+      await recordMedicationGuard(c.env, action.case_id, medication);
       extra = { medication };
-    }
-    if (action.kind === 'appointment') {
+    } else {
       const created = await one(c.env.DB, 'SELECT created_at FROM cases WHERE id = ?', action.case_id);
-      extra = {
-        draft: `Hello — I'm writing about a case Relay reviewed on ${new Date(created?.created_at ?? Date.now()).toLocaleDateString()}. ${action.detail} Please could we arrange a review?\n\nThe attached handoff has the medicines, allergies and the findings Relay flagged.`,
-      };
-    }
-    if (action.kind === 'social_referral') {
-      extra = {
-        steps: [
-          'Contact the local authority housing team and quote the notice date — keep a photo of the notice.',
-          'Ask the GP surgery about an urgent inhaler supply and a prescription prepayment certificate.',
-          'Ask about a social prescribing link worker; take the handoff link to that first conversation.',
-        ],
-      };
-    }
-    if (action.kind === 'reminder') {
-      extra = {
-        schedule: ['08:00 — morning medicines with food', '20:00 — evening medicines', 'Sunday — weekly pill organiser refill'],
-      };
+      extra = approvalExtras(action, { createdAt: created?.created_at });
     }
   }
 
-  const status = verb === 'approve' ? 'approved' : verb === 'decline' ? 'declined' : 'completed';
   await run(
     c.env.DB,
     'UPDATE actions SET status = ?, link = ?, resolved_at = ? WHERE id = ?',

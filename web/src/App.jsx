@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
 import { Logo, Spinner } from './components/ui.jsx';
 import AppShell from './components/AppShell.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Landing from './pages/Landing.jsx';
 import { Login, Signup } from './pages/Auth.jsx';
 import Onboarding from './pages/Onboarding.jsx';
@@ -62,9 +63,11 @@ function useDocumentTitle() {
 
 export default function App() {
   useDocumentTitle();
+  const { pathname } = useLocation();
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to main content</a>
+      <ErrorBoundary resetKey={pathname}>
       <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
@@ -95,6 +98,7 @@ export default function App() {
       </Route>
       <Route path="*" element={<NotFound />} />
       </Routes>
+      </ErrorBoundary>
     </>
   );
 }

@@ -2,6 +2,9 @@ import express from 'express';
 import { db } from '../db.js';
 import { authenticate } from '../auth.js';
 import { aiMode, config } from '../config.js';
+import { activitySince, engineModelName, shapeTotals } from '../../shared/analytics.js';
+
+const modelName = () => engineModelName(aiMode(), { geminiModel: config.ai.geminiModel, model: config.ai.model });
 
 export const analyticsRouter = express.Router();
 analyticsRouter.use(authenticate);
@@ -35,7 +38,7 @@ analyticsRouter.get('/', (req, res) => {
       SUM(CASE WHEN risk_level = 'emergency' THEN 1 ELSE 0 END) AS emergencies
     FROM cases WHERE user_id = ? AND created_at >= ?
     GROUP BY day ORDER BY day
-  `).all(userId, new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10));
+  `).all(userId, activitySince());
 
   const byRisk = db.prepare(`
     SELECT risk_level AS risk, COUNT(*) AS count FROM cases WHERE user_id = ?
@@ -59,35 +62,19 @@ analyticsRouter.get('/', (req, res) => {
     GROUP BY f.rule_id ORDER BY count DESC LIMIT 5
   `).all(userId);
 
-  const actions = Object.fromEntries(actionStats.map((r) => [r.status, r.count]));
-  const verifiedClaims = db.prepare(`
+  const claims = db.prepare(`
     SELECT SUM(e.verified) AS verified, COUNT(*) AS total
     FROM extractions e JOIN cases c ON c.id = e.case_id WHERE c.user_id = ?
   `).get(userId);
 
   res.set('Cache-Control', 'no-store');
   res.json({
-    totals: {
-      cases: totals.cases ?? 0,
-      emergencies: totals.emergencies ?? 0,
-      urgent: totals.urgent ?? 0,
-      escalated: totals.escalated ?? 0,
-      needsReview: totals.needsReview ?? 0,
-      avgConfidence: totals.avgConfidence ?? 0,
-      avgLatency: Math.round(totals.avgLatency ?? 0),
-      findings: findingTotals.total ?? 0,
-      safetyCatches: findingTotals.caught ?? 0,
-      actionsCompleted: actions.completed ?? 0,
-      actionsPending: actions.proposed ?? 0,
-      verifiedRate: verifiedClaims.total ? (verifiedClaims.verified ?? 0) / verifiedClaims.total : 0,
-      // Estimate: 18 minutes of retelling history per handoff, shown as an estimate.
-      minutesSaved: (totals.cases ?? 0) * 18,
-    },
+    totals: shapeTotals({ totals, findings: { total: findingTotals.total, caught: findingTotals.caught }, claims, actionStats }),
     byDay,
     byRisk,
     byChannel,
     topRules,
-    engine: { mode: aiMode(), model: aiMode() === 'gemini' ? config.ai.geminiModel : aiMode() === 'openai-compatible' ? config.ai.model : 'relay-extractor-v2' },
+    engine: { mode: aiMode(), model: modelName() },
   });
 });
 
@@ -106,7 +93,7 @@ healthRouter.get('/', (_req, res) => {
     ok: dbOk,
     db: dbOk ? 'connected' : 'unavailable',
     engine: aiMode(),
-    model: aiMode() === 'gemini' ? config.ai.geminiModel : aiMode() === 'openai-compatible' ? config.ai.model : 'relay-extractor-v2',
+    model: modelName(),
     uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
   });
 });

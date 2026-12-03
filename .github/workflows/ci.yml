@@ -24,3 +24,11 @@ jobs:
         run: npm run build
       - name: Build the Workers bundle
         run: npm run build:worker
+      - name: End-to-end smoke test against the Workers runtime
+        # The Worker is the hosted deployment, so it gets the same suite as Express.
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx wrangler dev --config wrangler.local.jsonc --port 8791 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8791/api/health >/dev/null && break; sleep 1; done
+          SMOKE_BASE=http://127.0.0.1:8791 node scripts/smoke.mjs || { cat wrangler.log; exit 1; }

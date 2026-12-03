@@ -46,6 +46,9 @@ npm start            # serves web/dist and the API from :8787
 Requirements: Node 22.5+ (uses the built-in `node:sqlite`; tested on Node 24). No external database, no native
 build steps, no cloud account needed.
 
+Behind a reverse proxy, set `TRUST_PROXY=1` (a hop count, never `true`) so rate limiting and the audit log see the
+real client IP instead of the proxy's. The server shuts down gracefully on `SIGTERM`/`SIGINT`.
+
 Reset the seeded demo data at any time:
 
 ```bash
@@ -124,6 +127,10 @@ shared/               code compiled into both runtimes (no Node or Workers APIs)
   schemas.js          request contracts: signup, login, onboarding, intake
   mappers.js          row → API mapping, so SQLite and D1 return identical JSON
   actions.js          action planner with autonomy levels (L1/L2/L3)
+  actionTransitions.js  action state machine (approve/decline/complete) and approval follow-ups
+  shareView.js        the public share payload: the one place the privacy boundary is defined
+  analytics.js        shapes aggregate rows into the Insights response
+  schema.js           the SQL schema, applied by both SQLite and D1
   packet.js           the clinician-facing handoff artefact
   safety/engine.js    deterministic rules + prompt-injection detection
   ai/                 prompt contract, zod schema, offline extractor, grounding
@@ -133,15 +140,15 @@ web/
   src/components/     design-system primitives, icons, SVG charts, app shell
   src/lib/            API client (CSRF + session), resource hook, auth context, samples
 tests/
-  unit/               node:test suites for safety, grounding, actions, packet,
-                      schema, Workers crypto and utilities
+  unit/               node:test suites for safety, grounding, actions, transitions,
+                      share view, analytics, schema, packet, Workers crypto and utilities
 scripts/
   dev.mjs             runs API + Vite together
   smoke.mjs           end-to-end API test (own throwaway DB)
-.github/workflows/ci.yml  unit tests + API smoke test + both builds on every push
+.github/workflows/ci.yml  unit tests + API smoke (Express and Workers) + both builds on every push
 ```
 
-The Node API (`server/`) and the Cloudflare Worker (`worker/`) differ only in storage and HTTP: SQLite versus D1, Express versus Hono. Everything between them — injection detection, grounding, the safety rules, the action planner, the handoff packet, the request schemas and the row mappers — lives in `shared/` and is compiled into both, so the two deployments cannot drift. The import arrow only ever points into `shared/`; it never imports from either runtime, which is what keeps the Worker bundle free of Node-only code.
+The Node API (`server/`) and the Cloudflare Worker (`worker/`) differ only in storage and HTTP: SQLite versus D1, Express versus Hono. Everything between them — injection detection, grounding, the safety rules, the action planner and its state machine, the handoff packet, the public share view, the SQL schema, the request schemas and the row mappers — lives in `shared/` and is compiled into both, so the two deployments cannot drift. The import arrow only ever points into `shared/`; it never imports from either runtime, which is what keeps the Worker bundle free of Node-only code.
 
 ### The pipeline, precisely
 

@@ -2,9 +2,13 @@ import { Hono } from 'hono';
 import { HttpError, rateLimit, requireUser, requireRole } from '../auth.js';
 import { all, one } from '../db.js';
 import { getCaseForUser } from '../analysis.js';
-import { buildPacket, buildQuestions } from '../../shared/packet.js';
+import { buildShareView, isShareActive, isValidShareToken } from '../../shared/shareView.js';
+import { activitySince, engineModelName, shapeTotals } from '../../shared/analytics.js';
 import { aiMode } from '../ai.js';
 import { ipOf } from './helpers.js';
+
+const modelName = (env) =>
+  engineModelName(aiMode(env), { geminiModel: env.GEMINI_MODEL, model: env.AI_MODEL });
 
 export const analyticsRoutes = new Hono();
 
@@ -33,7 +37,7 @@ analyticsRoutes.get('/', async (c) => {
     user.id,
   );
 
-  const since = new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10);
+  const since = activitySince();
   const byDay = await all(
     db,
     `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count,
@@ -62,33 +66,19 @@ analyticsRoutes.get('/', async (c) => {
     user.id,
   );
 
-  const actions = Object.fromEntries(actionStats.map((r) => [r.status, r.count]));
-  const mode = aiMode(c.env);
   c.header('Cache-Control', 'no-store');
   return c.json({
-    totals: {
-      cases: totals?.cases ?? 0,
-      emergencies: totals?.emergencies ?? 0,
-      urgent: totals?.urgent ?? 0,
-      escalated: totals?.escalated ?? 0,
-      needsReview: totals?.needsReview ?? 0,
-      avgConfidence: totals?.avgConfidence ?? 0,
-      avgLatency: Math.round(totals?.avgLatency ?? 0),
-      findings: findings?.total ?? 0,
-      safetyCatches: findings?.caught ?? 0,
-      actionsCompleted: actions.completed ?? 0,
-      actionsPending: actions.proposed ?? 0,
-      verifiedRate: claims?.total ? (claims.verified ?? 0) / claims.total : 0,
-      minutesSaved: (totals?.cases ?? 0) * 18,
-    },
+    totals: shapeTotals({
+      totals,
+      findings: { total: findings?.total, caught: findings?.caught },
+      claims,
+      actionStats,
+    }),
     byDay,
     byRisk,
     byChannel,
     topRules,
-    engine: {
-      mode,
-      model: mode === 'gemini' ? c.env.GEMINI_MODEL || 'gemini-2.5-flash' : mode === 'openai-compatible' ? c.env.AI_MODEL : 'relay-extractor-v2',
-    },
+    engine: { mode: aiMode(c.env), model: modelName(c.env) },
   });
 });
 
@@ -169,19 +159,18 @@ export const shareRoutes = new Hono();
 
 shareRoutes.get('/:token', async (c) => {
   const token = String(c.req.param('token') || '');
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
+  if (!isValidShareToken(token)) {
     throw new HttpError(404, 'NOT_FOUND', 'This link is not valid.');
   }
   const limited = rateLimit(c.env, `share:${ipOf(c)}`, 60, 60_000);
   if (limited) throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.');
 
   const share = await one(c.env.DB, 'SELECT * FROM shares WHERE token = ?', token);
-  if (!share || share.revoked_at || new Date(share.expires_at) <= new Date()) {
+  if (!isShareActive(share)) {
     throw new HttpError(410, 'SHARE_EXPIRED', 'This handoff link has expired or been revoked.');
   }
   const owner = await one(c.env.DB, 'SELECT user_id FROM cases WHERE id = ?', share.case_id);
-  if (!owner) throw new HttpError(404, 'NOT_FOUND', 'This case no longer exists.');
-  const item = await getCaseForUser(c.env, share.case_id, owner.user_id);
+  const item = owner && (await getCaseForUser(c.env, share.case_id, owner.user_id));
   if (!item) throw new HttpError(404, 'NOT_FOUND', 'This case no longer exists.');
 
   await c.env.DB.prepare(
@@ -190,30 +179,9 @@ shareRoutes.get('/:token', async (c) => {
     .bind(item.id, ipOf(c), new Date().toISOString())
     .run();
 
-  const safeFindings = item.findings.filter((f) => f.severity !== 'info');
-  const safeItem = { ...item, findings: safeFindings };
   c.header('Cache-Control', 'no-store');
   c.header('Referrer-Policy', 'no-referrer');
-  return c.json({
-    share: {
-      expiresAt: share.expires_at,
-      case: {
-        title: item.title,
-        createdAt: item.createdAt,
-        riskLevel: item.riskLevel,
-        escalated: item.escalated,
-        decisionReason: item.decisionReason,
-        summary: item.summary,
-        confidence: item.confidence,
-        engine: item.engine,
-        model: item.model,
-        findings: safeFindings,
-        extractions: item.extractions,
-        questions: buildQuestions(safeItem),
-        packet: buildPacket(safeItem, { includeRaw: false }),
-      },
-    },
-  });
+  return c.json({ share: buildShareView(item, share) });
 });
 
 export async function health(c) {
@@ -228,7 +196,7 @@ export async function health(c) {
     ok: dbOk,
     db: dbOk ? 'connected' : 'unavailable',
     engine: aiMode(c.env),
-    model: aiMode(c.env) === 'gemini' ? c.env.GEMINI_MODEL || 'gemini-2.5-flash' : aiMode(c.env) === 'openai-compatible' ? c.env.AI_MODEL : 'relay-extractor-v2',
+    model: modelName(c.env),
     runtime: 'cloudflare-worker',
   });
 }
