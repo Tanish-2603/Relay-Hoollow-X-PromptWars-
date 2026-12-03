@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './Icons.jsx';
 import { RISK_LABEL } from '../lib/api.js';
 
@@ -28,7 +28,12 @@ export function RiskBadge({ level, escalated = false, size = 'md' }) {
     <span className={`risk risk-${level} risk-${size}`}>
       <span className="risk-dot" aria-hidden="true" />
       {label}
-      {escalated ? <span className="risk-flag" title="Raised by the deterministic safety engine">↑</span> : null}
+      {escalated ? (
+        <>
+          <span className="risk-flag" aria-hidden="true" title="Raised by the deterministic safety engine">↑</span>
+          <span className="sr-only"> — raised by the safety engine</span>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -41,6 +46,7 @@ export function VerifiedDot({ verified, size = 16 }) {
       style={{ width: size, height: size }}
     >
       <Icon name={verified ? 'check' : 'alert'} size={size - 5} />
+      <span className="sr-only">{verified ? 'Verified against the source' : 'Unverified — quarantined'}</span>
     </span>
   );
 }
@@ -87,47 +93,117 @@ export function EmptyState({ title, body, action, icon = 'file' }) {
 }
 
 export function Field({ label, hint, error, htmlFor, children, required }) {
+  const reactId = useId();
+  const controlId = htmlFor || `field-${reactId}`;
+  const hintId = `${controlId}-hint`;
+  const errorId = `${controlId}-error`;
+  const describedBy = error ? errorId : hint ? hintId : undefined;
+
+  // Only direct host elements are cloned: composed children (a wrapped input, a
+  // row of checks) keep their own structure instead of receiving props on a Fragment.
+  const control =
+    React.isValidElement(children) && typeof children.type === 'string'
+      ? React.cloneElement(children, {
+          id: children.props.id || controlId,
+          'aria-invalid': error ? true : undefined,
+          'aria-describedby':
+            [children.props['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined,
+          'aria-required': required ? true : undefined,
+        })
+      : children;
+
   return (
     <div className={`field ${error ? 'field-error' : ''}`}>
       {label ? (
-        <label htmlFor={htmlFor} className="field-label">
-          {label} {required ? <span className="req">*</span> : null}
+        <label htmlFor={htmlFor || controlId} className="field-label">
+          {label} {required ? <span className="req" aria-hidden="true">*</span> : null}
         </label>
       ) : null}
-      {children}
-      {error ? <p className="field-error-text">{error}</p> : hint ? <p className="field-hint">{hint}</p> : null}
+      {control}
+      {error ? (
+        <p className="field-error-text" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="field-hint" id={hintId}>{hint}</p>
+      ) : null}
     </div>
   );
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({ open, onClose, title, children, footer, wide = false }) {
-  const ref = useRef(null);
+  const dialogRef = useRef(null);
+  const restoreRef = useRef(null);
+  const closeRef = useRef(onClose);
+  const titleId = useId();
+  const bodyId = useId();
+  closeRef.current = onClose;
+
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+    restoreRef.current = document.activeElement;
+    const node = dialogRef.current;
+    const focusables = () =>
+      Array.from(node?.querySelectorAll(FOCUSABLE) ?? []).filter((el) => el.offsetParent !== null);
+    (focusables()[0] ?? node)?.focus();
+
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRef.current?.();
+        return;
+      }
+      if (event.key !== 'Tab' || !node) return;
+      const items = focusables();
+      if (items.length === 0) {
+        event.preventDefault();
+        node.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    ref.current?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousOverflow;
+      // Send focus back to whatever opened the dialog.
+      if (restoreRef.current instanceof HTMLElement) restoreRef.current.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeRef.current?.()}>
+      <div
+        className={`modal ${wide ? 'modal-wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+        tabIndex={-1}
+        ref={dialogRef}
+      >
         <div className="modal-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
             <Icon name="x" size={18} />
           </button>
         </div>
-        <div className="modal-body">{children}</div>
+        <div className="modal-body" id={bodyId}>{children}</div>
         {footer ? <div className="modal-foot">{footer}</div> : null}
       </div>
     </div>
@@ -182,9 +258,14 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={{ push, dismiss }}>
       {children}
-      <div className="toast-stack" aria-live="polite">
+      <div className="toast-stack">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.tone}`}>
+          <div
+            key={t.id}
+            className={`toast toast-${t.tone}`}
+            role={t.tone === 'error' ? 'alert' : 'status'}
+            aria-atomic="true"
+          >
             <Icon name={t.tone === 'error' ? 'alert' : t.tone === 'success' ? 'check' : 'spark'} size={16} />
             <span>{t.message}</span>
             <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss">
@@ -225,12 +306,15 @@ export function ChannelTag({ channel }) {
   );
 }
 
-export function Skeleton({ lines = 3 }) {
+export function Skeleton({ lines = 3, label = 'Loading content' }) {
   return (
-    <div className="skeleton">
-      {Array.from({ length: lines }).map((_, i) => (
-        <span key={i} style={{ width: `${88 - i * 11}%` }} />
-      ))}
+    <div>
+      <span className="sr-only" role="status">{label}…</span>
+      <div className="skeleton" aria-hidden="true">
+        {Array.from({ length: lines }).map((_, i) => (
+          <span key={i} style={{ width: `${88 - i * 11}%` }} />
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,28 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../lib/api.js';
+import { useResource } from '../lib/useResource.js';
 import { Icon } from '../components/Icons.jsx';
 import { BarSeries, Donut, HBar, RiskBar } from '../components/charts.jsx';
 import { EmptyState, Skeleton, Stat } from '../components/ui.jsx';
 
 export default function Insights() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let alive = true;
-    api('/api/analytics')
-      .then((res) => alive && setData(res))
-      .catch((err) => alive && setError(err.message));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const { data, error } = useResource('/api/analytics');
 
   if (error) {
     return (
       <div className="page">
-        <div className="notice notice-danger"><Icon name="alert" size={16} /><span>{error}</span></div>
+        <div className="notice notice-danger" role="alert"><Icon name="alert" size={16} /><span>{error.message}</span></div>
       </div>
     );
   }

@@ -4,7 +4,7 @@ import { Logo } from '../components/ui.jsx';
 
 export default function NotFound() {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+    <main id="main-content" tabIndex={-1} style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
       <div style={{ textAlign: 'center', maxWidth: 460 }}>
         <Logo size="lg" />
         <h1 className="serif" style={{ fontSize: 40, margin: '24px 0 10px', letterSpacing: '-0.02em' }}>
@@ -18,6 +18,6 @@ export default function NotFound() {
           <Link to="/" className="btn btn-ghost">Home</Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

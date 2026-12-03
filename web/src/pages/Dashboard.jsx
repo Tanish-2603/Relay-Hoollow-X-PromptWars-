@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { api, relativeTime, RISK_LABEL } from '../lib/api.js';
+import { relativeTime, RISK_LABEL } from '../lib/api.js';
+import { useResource } from '../lib/useResource.js';
 import { useAuth } from '../lib/auth.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { BarSeries } from '../components/charts.jsx';
@@ -10,29 +11,14 @@ import { SAMPLES } from '../lib/samples.js';
 export default function Dashboard() {
   const { user } = useAuth();
   const { push } = useToast();
-  const [cases, setCases] = useState(null);
-  const [stats, setStats] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [caseData, analytics] = await Promise.all([
-          api('/api/cases?limit=5'),
-          api('/api/analytics'),
-        ]);
-        if (!alive) return;
-        setCases(caseData.cases);
-        setStats(analytics);
-      } catch (err) {
-        if (alive) setError(err.message);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const {
+    data: caseData,
+    error: casesError,
+    reload: reloadCases,
+  } = useResource('/api/cases?limit=5');
+  const { data: stats, error: statsError, reload: reloadStats } = useResource('/api/analytics');
+  const cases = caseData?.cases ?? null;
+  const error = casesError?.message || statsError?.message || '';
 
   const spotlight = useMemo(() => cases?.find((c) => c.riskLevel === 'emergency') ?? cases?.[0], [cases]);
   const firstName = (user?.name || 'there').split(' ')[0];
@@ -62,9 +48,21 @@ export default function Dashboard() {
       </div>
 
       {error ? (
-        <div className="notice notice-danger" style={{ marginBottom: 18 }}>
+        <div className="notice notice-danger" style={{ marginBottom: 18 }} role="alert">
           <Icon name="alert" size={16} />
-          <span>{error} <button type="button" className="btn-link" onClick={() => window.location.reload()}>Reload</button></span>
+          <span>
+            {error}{' '}
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                reloadCases();
+                reloadStats();
+              }}
+            >
+              Retry
+            </button>
+          </span>
         </div>
       ) : null}
 

@@ -38,7 +38,7 @@ export default function Onboarding() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--paper)' }}>
+    <main id="main-content" tabIndex={-1} style={{ minHeight: '100vh', background: 'var(--paper)' }}>
       <div className="wrap" style={{ maxWidth: 680, padding: '34px 24px 70px' }}>
         <Logo />
         <div style={{ marginTop: 40 }}>
@@ -102,6 +102,6 @@ export default function Onboarding() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

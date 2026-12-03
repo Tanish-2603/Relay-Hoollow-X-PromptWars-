@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './lib/auth.jsx';
 import { Logo, Spinner } from './components/ui.jsx';
@@ -37,9 +37,35 @@ function Protected({ children }) {
   return children;
 }
 
+const TITLES = {
+  '/': 'Relay — messy input, verified action',
+  '/login': 'Sign in · Relay',
+  '/signup': 'Create an account · Relay',
+  '/onboarding': 'Set up your workspace · Relay',
+  '/app': 'Overview · Relay',
+  '/app/new': 'New intake · Relay',
+  '/app/cases': 'Case history · Relay',
+  '/app/insights': 'Insights · Relay',
+  '/app/settings': 'Settings · Relay',
+  '/admin': 'Trust & safety · Relay',
+};
+
+/** Each route gets a distinct document title, so history and screen readers can tell pages apart. */
+function useDocumentTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname.startsWith('/app/cases/')) document.title = 'Case handoff · Relay';
+    else if (pathname.startsWith('/share/')) document.title = 'Shared handoff · Relay';
+    else document.title = TITLES[pathname] || 'Relay — messy input, verified action';
+  }, [pathname]);
+}
+
 export default function App() {
+  useDocumentTitle();
   return (
-    <Routes>
+    <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
@@ -68,6 +94,7 @@ export default function App() {
         <Route path="/admin" element={<Admin />} />
       </Route>
       <Route path="*" element={<NotFound />} />
-    </Routes>
+      </Routes>
+    </>
   );
 }

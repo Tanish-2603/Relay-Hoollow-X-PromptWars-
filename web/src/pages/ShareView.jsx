@@ -1,26 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, formatDate } from '../lib/api.js';
+import { formatDate } from '../lib/api.js';
+import { useResource } from '../lib/useResource.js';
 import { Icon } from '../components/Icons.jsx';
 import { CopyButton, Logo, RiskBadge, Skeleton } from '../components/ui.jsx';
 
 export default function ShareView() {
   const { token } = useParams();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    api(`/api/share/${token}`)
-      .then((res) => alive && setData(res.share))
-      .catch((err) => alive && setError(err));
-    return () => {
-      alive = false;
-    };
-  }, [token]);
+  const { data: payload, error } = useResource(`/api/share/${token}`, { deps: [token] });
+  const data = payload?.share ?? null;
 
   return (
-    <div className="share-page">
+    <main className="share-page" id="main-content" tabIndex={-1}>
       <div className="share-sheet">
         <div className="share-top no-print">
           <Link to="/"><Logo /></Link>
@@ -33,7 +24,7 @@ export default function ShareView() {
         </div>
 
         {error ? (
-          <div className="share-body" style={{ textAlign: 'center', padding: '60px 30px' }}>
+          <div className="share-body" style={{ textAlign: 'center', padding: '60px 30px' }} role="alert">
             <div className="empty-icon" style={{ margin: '0 auto 14px' }}>
               <Icon name={error.status === 410 ? 'clock' : 'alert'} size={22} />
             </div>
@@ -97,6 +88,6 @@ export default function ShareView() {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

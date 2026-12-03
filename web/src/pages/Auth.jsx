@@ -77,7 +77,7 @@ export function Login() {
   return (
     <div className="auth">
       <AuthAside />
-      <main className="auth-main">
+      <main className="auth-main" id="main-content" tabIndex={-1}>
         <div className="auth-card">
           <Link to="/" style={{ display: 'inline-block' }} aria-label="Back to Relay home">
             <Logo />
@@ -205,7 +205,7 @@ export function Signup() {
   return (
     <div className="auth">
       <AuthAside />
-      <main className="auth-main">
+      <main className="auth-main" id="main-content" tabIndex={-1}>
         <div className="auth-card">
           <Link to="/" style={{ display: 'inline-block' }} aria-label="Back to Relay home">
             <Logo />

@@ -173,8 +173,3 @@ export function heuristicDraft({ rawInput, locale, channel }) {
     channel,
   };
 }
-
-/** Additional rows the heuristic can offer that do not fit the draft groups. */
-export function heuristicVitals(draft) {
-  return draft.vitals ?? [];
-}

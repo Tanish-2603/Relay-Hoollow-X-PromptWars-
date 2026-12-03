@@ -1,26 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, relativeTime, RISK_LABEL } from '../lib/api.js';
+import { relativeTime, RISK_LABEL } from '../lib/api.js';
+import { useResource } from '../lib/useResource.js';
 import { Icon } from '../components/Icons.jsx';
 import { ChannelTag, EmptyState, RiskBadge, Skeleton } from '../components/ui.jsx';
 
 export default function History() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [risk, setRisk] = useState('all');
   const [limit, setLimit] = useState(20);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    api(`/api/cases?limit=${limit}`)
-      .then((res) => alive && setData(res))
-      .catch((err) => alive && setError(err.message));
-    return () => {
-      alive = false;
-    };
-  }, [limit]);
+  const { data, error, loading } = useResource(`/api/cases?limit=${limit}`, { deps: [limit] });
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -48,11 +37,12 @@ export default function History() {
       </div>
 
       <div className="card card-tight" style={{ marginBottom: 16 }}>
-        <div className="row-wrap">
+        <div className="row-wrap" role="search" aria-label="Search and filter cases">
           <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
             <Icon name="search" size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--faint)' }} />
             <input
               className="input"
+              type="search"
               style={{ paddingLeft: 34 }}
               placeholder="Search titles and summaries"
               value={query}
@@ -73,7 +63,7 @@ export default function History() {
       </div>
 
       {error ? (
-        <div className="notice notice-danger"><Icon name="alert" size={16} /><span>{error}</span></div>
+        <div className="notice notice-danger" role="alert"><Icon name="alert" size={16} /><span>{error.message}</span></div>
       ) : !data ? (
         <div className="card"><Skeleton lines={6} /></div>
       ) : filtered.length === 0 ? (
@@ -119,14 +109,10 @@ export default function History() {
               <button
                 type="button"
                 className="btn btn-ghost btn-block"
-                disabled={loadingMore}
-                onClick={() => {
-                  setLoadingMore(true);
-                  setLimit((l) => l + 20);
-                  setLoadingMore(false);
-                }}
+                disabled={loading}
+                onClick={() => setLimit((value) => value + 20)}
               >
-                {loadingMore ? 'Loading…' : `Load more (${data.total - data.cases.length} remaining)`}
+                {loading ? 'Loading…' : `Load more (${data.total - data.cases.length} remaining)`}
               </button>
             </div>
           ) : null}

@@ -1,2 +1,2 @@
+/** Lowest confidence kept for a claim whose quote was grounded in the source. */
 export const CONFIDENCE_FLOOR = 0.4;
-export const SESSION_LABEL = 'Grounding: quote must exist in the source';

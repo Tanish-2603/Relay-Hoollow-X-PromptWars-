@@ -114,7 +114,14 @@ export default function AppShell() {
       <aside className="sidebar">{nav}</aside>
       <div className="shell-main">
         <header className="topbar">
-          <button type="button" className="icon-btn" aria-label="Open menu" onClick={() => setMenu((v) => !v)}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={menu ? 'Close menu' : 'Open menu'}
+            aria-expanded={menu}
+            aria-controls="mobile-nav"
+            onClick={() => setMenu((v) => !v)}
+          >
             <IconRaw name={menu ? 'x' : 'menu'} size={20} />
           </button>
           <Link to="/app">
@@ -127,6 +134,7 @@ export default function AppShell() {
         </header>
         {menu ? (
           <div
+            id="mobile-nav"
             style={{
               borderBottom: '1px solid var(--line)',
               background: 'var(--surface)',
@@ -159,7 +167,7 @@ export default function AppShell() {
             </button>
           </div>
         ) : null}
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>

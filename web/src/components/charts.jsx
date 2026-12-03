@@ -6,8 +6,15 @@ export function BarSeries({ data, height = 132, xKey = 'day', yKey = 'count', ac
   if (!data.length) {
     return <p className="chart-empty">No cases in this window yet.</p>;
   }
+  const total = data.reduce((sum, d) => sum + (d[yKey] || 0), 0);
+  const emergencies = data.reduce((sum, d) => sum + (d[accent] || 0), 0);
   return (
-    <div className="bars" style={{ height }}>
+    <div
+      className="bars"
+      style={{ height }}
+      role="img"
+      aria-label={`Intake volume for the last ${data.length} days: ${total} case${total === 1 ? '' : 's'}, ${emergencies} emergenc${emergencies === 1 ? 'y' : 'ies'}.`}
+    >
       {data.map((d) => {
         const value = d[yKey] || 0;
         const emergencies = d[accent] || 0;
@@ -48,7 +55,7 @@ export function RiskBar({ rows }) {
   const sorted = order.map((risk) => rows.find((r) => r.risk === risk) || { risk, count: 0 });
   return (
     <div className="riskbar">
-      <div className="riskbar-track">
+      <div className="riskbar-track" aria-hidden="true">
         {sorted.map((row) =>
           row.count ? (
             <span
@@ -109,7 +116,7 @@ export function HBar({ rows, labelKey = 'title', valueKey = 'count' }) {
       {rows.map((row) => (
         <li key={row.ruleId || row[labelKey]}>
           <span className="hbar-label">{row[labelKey]}</span>
-          <span className="hbar-track">
+          <span className="hbar-track" aria-hidden="true">
             <span className="hbar-fill" style={{ width: `${((row[valueKey] || 0) / max) * 100}%` }} />
           </span>
           <span className="hbar-value">{row[valueKey]}</span>

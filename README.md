@@ -126,10 +126,14 @@ web/
   src/pages/          landing, auth, onboarding, dashboard, intake studio, case
                       detail, history, insights, settings, admin, public share
   src/components/     design-system primitives, icons, SVG charts, app shell
-  src/lib/            API client with CSRF + session handling, auth context, samples
+  src/lib/            API client (CSRF + session), resource hook, auth context, samples
+tests/
+  unit/               node:test suites for safety, grounding, actions, packet,
+                      schema, Workers crypto and utilities
 scripts/
   dev.mjs             runs API + Vite together
   smoke.mjs           end-to-end API test (own throwaway DB)
+.github/workflows/ci.yml  unit tests + API smoke test + both builds on every push
 ```
 
 ### The pipeline, precisely
@@ -174,14 +178,47 @@ never a client-supplied value.
   read-only, expire in 72 hours, exclude the raw note and account identity, and can be revoked instantly.
 - Audit: logins, analysis runs, action approvals, shares, revocations and blocked attempts are appended to `audit`.
 
-Run the automated checks (they start their own server and never touch your data):
+## Testing
 
-```bash
-node scripts/smoke.mjs
+Two layers, both dependency-free — `node:test` and plain `fetch`, no test framework to install.
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | 80 unit tests over the pure logic: every safety rule, the escalation-only invariant, quote grounding and quarantine, the offline extractor, the action planner's autonomy levels, the handoff packet, the zod contract, Workers PBKDF2/JWT and the utilities |
+| `npm run test:api` | end-to-end smoke test against a throwaway server and database |
+| `npm run test:coverage` | the unit suite with Node's built-in coverage report |
+| `npm run verify` | unit tests + API suite + production client build |
+| `SMOKE_BASE=http://127.0.0.1:8791 npm run test:api` | the same API suite against the local Worker |
+
+```
+tests/unit/
+  safety-engine.test.js   rules, escalation-only, injection neutralisation, determinism
+  verify.test.js           grounding, transcription tolerance, quarantine, plausibility
+  heuristic.test.js        offline extraction, schema validity, language, empty input
+  actions.test.js          emergency numbers, L2/L3 autonomy, stop-note naming
+  packet.test.js           handoff sections, unverified labels, raw-note privacy
+  schema.test.js           the strict extraction contract
+  worker-auth.test.js      PBKDF2 hashing, HS256 round trip, tampering, expiry
+  util.test.js             confidence clamping, truncation, errors
 ```
 
-It verifies auth, CSRF, cross-origin rejection, IDOR on read/packet/action/delete, admin gating, escalation,
-injection neutralisation, grounding, packet generation, share revocation, stop-note approval and logout.
+The API suite starts its own server and never touches your data. It verifies auth, CSRF, cross-origin rejection,
+IDOR on read/packet/action/delete, admin gating, escalation, injection neutralisation, grounding, packet
+generation, share revocation, stop-note approval and logout. CI runs the unit suite, the API suite and both
+builds on every push (`.github/workflows/ci.yml`).
+
+## Accessibility
+
+Built to WCAG 2.1 AA in the parts a keyboard or screen-reader user touches:
+
+- One `<main>` landmark per route, a visible-on-focus skip link, and a distinct document title per page.
+- Every field is programmatically labelled; errors set `aria-invalid`, are linked with `aria-describedby` and
+  announced through `role="alert"`.
+- Dialogs use `aria-labelledby`/`aria-describedby`, trap Tab, close on Escape and return focus to the trigger.
+- Charts expose a text summary, decorative marks are `aria-hidden`, and icon-only controls have labels.
+- Status changes (analysis progress, loading skeletons, toasts) use polite live regions; errors are assertive.
+- Body and meta text meet a 4.5:1 contrast ratio, focus rings are never removed, and motion respects
+  `prefers-reduced-motion`.
 
 ## Deliberate scope
 

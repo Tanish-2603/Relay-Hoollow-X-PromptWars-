@@ -17,13 +17,52 @@ export function emergencyNumber(locale = '') {
   return EMERGENCY_NUMBERS.find(([re]) => re.test(locale))?.[1] ?? '112';
 }
 
+const HOLD_RULES = [
+  'INTERACTION-ANTICOAG-NSAID',
+  'ALLERGY-CONFLICT',
+  'ALLERGY-NSAID',
+  'PEDS-ASPIRIN',
+  'PEDS-CODEINE',
+  'PREGNANCY-ACEI',
+  'PREGNANCY-ISOTRETINOIN',
+  'PREGNANCY-WARFARIN',
+  'INTERACTION-OPIOID-BENZO',
+];
+
+/** The medicine to stop, read from the rule's own title. NSAIDs win over the drug it interacts with. */
+const HOLD_DRUGS = [
+  'ibuprofen',
+  'naproxen',
+  'diclofenac',
+  'aspirin',
+  'codeine',
+  'amoxicillin',
+  'penicillin',
+  'ramipril',
+  'isotretinoin',
+  'warfarin',
+  'tramadol',
+  'oxycodone',
+  'morphine',
+  'methadone',
+  'diazepam',
+  'lorazepam',
+];
+
+function medicineToHold(findings) {
+  for (const finding of findings) {
+    if (!HOLD_RULES.includes(finding.ruleId)) continue;
+    const named = HOLD_DRUGS.find((drug) => new RegExp(`\\b${drug}\\b`, 'i').test(finding.title));
+    if (named) return named[0].toUpperCase() + named.slice(1);
+  }
+  return null;
+}
+
 export function planActions({ riskLevel, findings, draft, locale }) {
   const actions = [];
   const number = emergencyNumber(locale);
-  const hasHold = findings.some((f) =>
-    ['INTERACTION-ANTICOAG-NSAID', 'ALLERGY-CONFLICT', 'ALLERGY-NSAID', 'PEDS-ASPIRIN', 'PEDS-CODEINE', 'PREGNANCY-ACEI', 'PREGNANCY-ISOTRETINOIN', 'PREGNANCY-WARFARIN', 'INTERACTION-OPIOID-BENZO'].includes(f.ruleId),
-  );
-  const medToHold = findings.find((f) => /NSAID|ASPIRIN|CODEINE/.test(f.title))?.title?.match(/^([A-Za-z]+)/)?.[1];
+  const hasHold = findings.some((f) => HOLD_RULES.includes(f.ruleId));
+  const medToHold = medicineToHold(findings);
 
   if (riskLevel === 'emergency') {
     actions.push({

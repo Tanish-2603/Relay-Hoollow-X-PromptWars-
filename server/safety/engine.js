@@ -122,6 +122,13 @@ function evidenceFor(text, re) {
 }
 
 /** Strips embedded instructions from the text before any model sees it. */
+/**
+ * Finds prompts that try to instruct the system and replaces them with a marker
+ * before any model sees the note.
+ *
+ * @param {string} raw
+ * @returns {{cleanText: string, flags: {code: string, excerpt: string, severity: string}[]}}
+ */
 export function detectInjection(raw) {
   const flags = [];
   let cleanText = raw;
@@ -165,8 +172,15 @@ function draftText(draft) {
 }
 
 /**
+ * Runs every deterministic rule against the source text and the structured draft.
+ *
+ * @param {object} input
+ * @param {string} input.raw            Original note (never rewritten).
+ * @param {object} [input.draft]        Schema-validated extraction draft.
+ * @param {{age?: number|null, pregnancy?: boolean|null}} [input.patient]
+ * @param {string} [input.aiIntent]     Advisory intent from the model or offline extractor.
  * @returns {{findings: object[], riskLevel: string, escalated: boolean, reason: string,
- *            missing: string[], aiRisk: string}}
+ *            missing: string[], aiRisk: string, disclaimer: string, ruleCount: number}}
  */
 export function runSafetyEngine({ raw, draft, patient, aiIntent = 'routine' }) {
   const text = String(raw || '');

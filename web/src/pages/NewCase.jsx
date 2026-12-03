@@ -161,8 +161,8 @@ export default function NewCase() {
       </div>
 
       <div className="studio">
-        <form onSubmit={submit} className="card">
-          <div className="capture-tabs" role="tablist" aria-label="Input channel">
+        <form onSubmit={submit} className="card" aria-busy={busy}>
+          <div className="capture-tabs" role="group" aria-label="Input channel">
             {[
               ['text', 'Type or paste', 'file'],
               ['voice', 'Dictate', 'mic'],
@@ -171,8 +171,7 @@ export default function NewCase() {
               <button
                 key={value}
                 type="button"
-                role="tab"
-                aria-selected={channel === value}
+                aria-pressed={channel === value}
                 className={`capture-tab ${channel === value ? 'active' : ''}`}
                 onClick={() => setChannel(value)}
               >
@@ -300,7 +299,7 @@ export default function NewCase() {
             ) : null}
 
             {busy ? (
-              <div className="analyzing" aria-live="polite">
+              <div className="analyzing" role="status" aria-live="polite">
                 <div className="row-between">
                   <strong style={{ fontSize: 13.5 }}>Analysing with care…</strong>
                   <span className="tiny dim">{stage + 1} of {STAGES.length}</span>

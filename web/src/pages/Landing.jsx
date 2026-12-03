@@ -49,6 +49,7 @@ export default function Landing() {
         </div>
       </header>
 
+      <main id="main-content" tabIndex={-1}>
       <section className="hero">
         <div className="wrap hero-grid">
           <div>
@@ -78,7 +79,7 @@ export default function Landing() {
           </div>
 
           <div>
-            <div className="convert" aria-label="Example: messy note converted into verified fields">
+            <div className="convert" role="img" aria-label="Example: a messy note converted into verified fields">
               <div className="convert-head">
                 <span className="row"><Icon name="camera" size={14} /> discharge-letter.jpg · 41 words</span>
                 <span className="chip chip-verified">87% grounded</span>
@@ -350,6 +351,8 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      </main>
 
       <footer className="footer">
         <div className="wrap footer-inner">
