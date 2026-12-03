@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.env
+.env.local
+web/dist/
+server/data/*.sqlite
+server/data/*.sqlite-*
+server/data/.dev-secret
+*.log
+.DS_Store
+.secrets/
