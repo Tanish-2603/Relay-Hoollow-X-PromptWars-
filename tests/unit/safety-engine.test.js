@@ -10,7 +10,7 @@ import {
   canonicalMeds,
   sentenceAround,
   RISK_ORDER,
-} from '../../server/safety/engine.js';
+} from '../../shared/safety/engine.js';
 
 /** Minimal draft shape accepted by the engine. */
 function draft(overrides = {}) {

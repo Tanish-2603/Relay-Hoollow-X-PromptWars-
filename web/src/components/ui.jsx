@@ -282,19 +282,6 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-export function SectionHead({ eyebrow, title, body, action }) {
-  return (
-    <div className="section-head">
-      <div>
-        {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-        <h2>{title}</h2>
-        {body ? <p className="section-body">{body}</p> : null}
-      </div>
-      {action}
-    </div>
-  );
-}
-
 export function ChannelTag({ channel }) {
   const map = { text: ['file', 'Typed'], voice: ['mic', 'Voice'], photo: ['camera', 'Photo'] };
   const [icon, label] = map[channel] || map.text;

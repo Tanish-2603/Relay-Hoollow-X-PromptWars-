@@ -1,6 +1,6 @@
-import { SYSTEM_PROMPT, buildUserPrompt } from '../server/ai/prompts.js';
-import { DraftSchema, GeminiSchema } from '../server/ai/schema.js';
-import { heuristicDraft } from '../server/ai/heuristic.js';
+import { SYSTEM_PROMPT, buildUserPrompt } from '../shared/ai/prompts.js';
+import { DraftSchema, GeminiSchema } from '../shared/ai/schema.js';
+import { heuristicDraft } from '../shared/ai/heuristic.js';
 import { HttpError } from './auth.js';
 
 const TIMEOUT_MS = 25_000;

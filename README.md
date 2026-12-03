@@ -68,7 +68,7 @@ product is understandable without any external integration.
 Live preview: <https://relay-verified-care-intake-w4q174-preview.freebuff.site>
 
 The hosted build is the same product ported to **Cloudflare Workers + D1** (no Node server). `worker/` reuses the
-pure modules from `server/safety`, `server/ai`, `server/actions` and `server/packet`, and replaces Express, bcrypt
+pure modules from `shared/safety`, `shared/ai`, `shared/actions` and `shared/packet`, and replaces Express, bcrypt
 and SQLite with Hono, Web Crypto PBKDF2 (100k iterations — Cloudflare's cap) and D1. The Worker also serves the
 built React app.
 
@@ -113,15 +113,20 @@ server/
   index.js            Express app, security headers, static SPA, error contract
   config.js           env loading, JWT secret policy, AI mode resolution
   db.js               node:sqlite schema (users, sessions, cases, extractions,
-                      findings, actions, shares, audit) + mappers
+                      findings, actions, shares, audit)
   auth.js             bcrypt, JWT + server-side sessions, CSRF, RBAC helpers
-  analysis.js         pipeline: sanitise → extract → ground → safety → actions → persist
+  reasoner.js         Gemini / OpenAI-compatible adapter with offline fallback
+  analysis.js         pipeline: persist what shared/analysis.js decides
+  routes/             auth, cases, share, analytics, admin
+  seed.js             fictional demo dataset
+shared/               code compiled into both runtimes (no Node or Workers APIs)
+  analysis.js         assembly: detectInjection → ground → safety → plan actions
+  schemas.js          request contracts: signup, login, onboarding, intake
+  mappers.js          row → API mapping, so SQLite and D1 return identical JSON
   actions.js          action planner with autonomy levels (L1/L2/L3)
   packet.js           the clinician-facing handoff artefact
   safety/engine.js    deterministic rules + prompt-injection detection
-  ai/                 prompt contract, zod schema, Gemini/OpenAI adapters, grounding
-  routes/             auth, cases, share, analytics, admin
-  seed.js             fictional demo dataset
+  ai/                 prompt contract, zod schema, offline extractor, grounding
 web/
   src/pages/          landing, auth, onboarding, dashboard, intake studio, case
                       detail, history, insights, settings, admin, public share
@@ -135,6 +140,8 @@ scripts/
   smoke.mjs           end-to-end API test (own throwaway DB)
 .github/workflows/ci.yml  unit tests + API smoke test + both builds on every push
 ```
+
+The Node API (`server/`) and the Cloudflare Worker (`worker/`) differ only in storage and HTTP: SQLite versus D1, Express versus Hono. Everything between them — injection detection, grounding, the safety rules, the action planner, the handoff packet, the request schemas and the row mappers — lives in `shared/` and is compiled into both, so the two deployments cannot drift. The import arrow only ever points into `shared/`; it never imports from either runtime, which is what keeps the Worker bundle free of Node-only code.
 
 ### The pipeline, precisely
 

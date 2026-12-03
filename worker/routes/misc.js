@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
-import { HttpError, currentUser, rateLimit, requireUser, requireRole } from '../auth.js';
+import { HttpError, rateLimit, requireUser, requireRole } from '../auth.js';
 import { all, one } from '../db.js';
 import { getCaseForUser } from '../analysis.js';
-import { buildPacket, buildQuestions } from '../../server/packet.js';
+import { buildPacket, buildQuestions } from '../../shared/packet.js';
 import { aiMode } from '../ai.js';
 import { ipOf } from './helpers.js';
 
@@ -231,9 +231,4 @@ export async function health(c) {
     model: aiMode(c.env) === 'gemini' ? c.env.GEMINI_MODEL || 'gemini-2.5-flash' : aiMode(c.env) === 'openai-compatible' ? c.env.AI_MODEL : 'relay-extractor-v2',
     runtime: 'cloudflare-worker',
   });
-}
-
-export async function whoami(c) {
-  const user = await currentUser(c.env, c);
-  return c.json({ user });
 }

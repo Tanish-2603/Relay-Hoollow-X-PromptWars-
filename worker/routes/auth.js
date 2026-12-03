@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
-import { z } from 'zod';
 import {
   HttpError, assertCsrf, clearAuthCookies, createSession, currentUser, hashPassword, issueCsrf,
   publicUser, rateLimit, registerUser, requireUser, revokeSession, setCsrfCookie, verifyCredentials,
 } from '../auth.js';
 import { nowIso, recordAudit } from '../db.js';
 import { ipOf, readJson } from './helpers.js';
+import {
+  loginSchema, onboardingSchema, passwordChangeSchema, signupSchema,
+} from '../../shared/schemas.js';
 
 export const authRoutes = new Hono();
 authRoutes.get('/session', async (c) => {
@@ -14,26 +16,6 @@ authRoutes.get('/session', async (c) => {
   const user = await currentUser(c.env, c);
   c.header('Cache-Control', 'no-store');
   return c.json({ user: publicUser(user), csrf });
-});
-
-const ROLES = ['patient', 'caregiver', 'clinician'];
-const password = z
-  .string()
-  .min(10, 'Use at least 10 characters.')
-  .max(200, 'Password is too long.')
-  .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), 'Include at least one letter and one number.');
-
-const signupSchema = z.object({
-  name: z.string().trim().min(2, 'Tell us your name.').max(60),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200),
-  password,
-  role: z.enum(ROLES).default('patient'),
-  locale: z.string().trim().max(40).default('English'),
-});
-
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200),
-  password: z.string().min(1, 'Enter your password.').max(200),
 });
 
 authRoutes.post('/signup', async (c) => {
@@ -74,9 +56,7 @@ authRoutes.post('/logout', async (c) => {
 authRoutes.post('/onboarding', async (c) => {
   assertCsrf(c, c.env);
   const user = await requireUser(c.env, c);
-  const { role, locale } = z
-    .object({ role: z.enum(ROLES), locale: z.string().trim().min(2).max(40) })
-    .parse(await readJson(c));
+  const { role, locale } = onboardingSchema.parse(await readJson(c));
   await c.env.DB.prepare('UPDATE users SET role = ?, locale = ?, onboarded_at = ? WHERE id = ?')
     .bind(role, locale, nowIso(), user.id)
     .run();
@@ -90,9 +70,7 @@ authRoutes.post('/password', async (c) => {
   const user = await requireUser(c.env, c);
   const limited = rateLimit(c.env, `password:${user.id}`, 6, 15 * 60_000);
   if (limited) throw new HttpError(429, 'RATE_LIMITED', `Try again in ${limited}s.`);
-  const { currentPassword, newPassword } = z
-    .object({ currentPassword: z.string().min(1).max(200), newPassword: password })
-    .parse(await readJson(c));
+  const { currentPassword, newPassword } = passwordChangeSchema.parse(await readJson(c));
   await verifyCredentials(c.env, user.email, currentPassword);
   const hash = await hashPassword(newPassword);
   await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, user.id).run();

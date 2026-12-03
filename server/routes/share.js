@@ -2,7 +2,7 @@ import express from 'express';
 import { db } from '../db.js';
 import { rateLimit } from '../rateLimit.js';
 import { getCaseForUser } from '../analysis.js';
-import { buildPacket, buildQuestions } from '../packet.js';
+import { buildPacket, buildQuestions } from '../../shared/packet.js';
 import { HttpError, nowIso } from '../util.js';
 
 export const shareRouter = express.Router();

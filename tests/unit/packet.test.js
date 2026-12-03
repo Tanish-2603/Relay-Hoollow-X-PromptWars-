@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPacket, buildQuestions } from '../../server/packet.js';
+import { buildPacket, buildQuestions } from '../../shared/packet.js';
 
 const CASE = {
   title: 'Discharge papers — Mum (78)',

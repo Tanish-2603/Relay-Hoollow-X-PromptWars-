@@ -1,9 +1,9 @@
-import { db, mapCase } from './db.js';
+import { db } from './db.js';
 import { uid, nowIso } from './util.js';
-import { detectInjection, runSafetyEngine } from './safety/engine.js';
-import { buildExtractions, validateClinicalPlausibility } from './ai/verify.js';
-import { reason } from './ai/reasoner.js';
-import { planActions } from './actions.js';
+import { reason } from './reasoner.js';
+import { detectInjection } from '../shared/safety/engine.js';
+import { analysisAuditMeta, assembleCase } from '../shared/analysis.js';
+import { mapAction, mapCase, mapCaseListItem, mapExtraction, mapFinding } from '../shared/mappers.js';
 
 const CASE_SELECT = `
   SELECT id, title, channel, language, raw_input, status, engine, model, latency_ms, ai_intent,
@@ -14,8 +14,10 @@ const CASE_SELECT = `
 
 /**
  * Full pipeline: sanitise → model/heuristic → schema validation → grounding →
- * deterministic safety → action plan. Persisted atomically enough for a demo:
- * the case row is created first so a crash leaves a visible failed case rather
+ * deterministic safety → action plan. The decisions live in
+ * `shared/analysis.js`; this file only persists the result to SQLite.
+ *
+ * The case row is created first so a crash leaves a visible failed case rather
  * than a silent one.
  */
 export async function runPipeline({ userId, input, ip }) {
@@ -47,64 +49,11 @@ export async function runPipeline({ userId, input, ip }) {
       image: input.image,
     });
 
-    const { draft } = reasoning;
-    const plausibilityIssues = validateClinicalPlausibility(injection.cleanText, draft);
-    const grounding = buildExtractions(injection.cleanText, draft);
-
-    if (input.image && reasoning.imageSkipped) {
-      grounding.rows.push({
-        kind: 'document',
-        label: 'Attached image',
-        value: 'Photo attached but not read — no vision model configured. Paste the text, or add GEMINI_API_KEY.',
-        confidence: 0,
-        evidence: null,
-        verified: false,
-        note: 'Vision unavailable in this configuration.',
-        position: grounding.rows.length,
-      });
-      grounding.needsReview = true;
-    }
-
-    const safety = runSafetyEngine({
-      raw: input.text,
-      draft,
-      patient: draft.patient,
-      aiIntent: draft.intent,
+    const { draft, safety, grounding, findings, actions, confidence, needsReview } = assembleCase({
+      input,
+      injection,
+      reasoning,
     });
-
-    const allFindings = [...safety.findings];
-    for (const issue of plausibilityIssues) {
-      allFindings.push({
-        severity: 'info',
-        ruleId: 'VERIFY-CLAIM',
-        title: 'Unsupported claim quarantined',
-        detail: issue,
-        recommendedAction: 'Check the source note before relying on this item.',
-        evidence: null,
-      });
-    }
-    if (injection.flags.length) {
-      allFindings.push({
-        severity: 'info',
-        ruleId: 'SECURITY-INJECTION',
-        title: 'Embedded instructions ignored',
-        detail: `The note contained ${injection.flags.length} phrase${injection.flags.length > 1 ? 's' : ''} trying to instruct the system (${injection.flags
-          .map((f) => f.code)
-          .join(', ')}). They were neutralised before analysis and never executed.`,
-        recommendedAction: 'No action needed. The clinical content was still extracted.',
-        evidence: injection.flags[0].excerpt,
-      });
-    }
-
-    const actions = planActions({
-      riskLevel: safety.riskLevel,
-      findings: allFindings,
-      draft,
-      locale: input.locale,
-    });
-
-    const verifiedRows = grounding.rows.filter((r) => r.verified).length;
-    const totalRows = grounding.rows.length || 1;
 
     const update = db.prepare(`
       UPDATE cases SET title = ?, language = ?, status = 'ready', engine = ?, model = ?, latency_ms = ?,
@@ -127,8 +76,8 @@ export async function runPipeline({ userId, input, ip }) {
         safety.escalated ? 1 : 0,
         draft.summary,
         JSON.stringify(draft.patient ?? {}),
-        Number((verifiedRows / totalRows).toFixed(3)),
-        grounding.needsReview || reasoning.degradedReason ? 1 : 0,
+        confidence,
+        needsReview ? 1 : 0,
         JSON.stringify(injection.flags),
         reasoning.degradedReason,
         nowIso(),
@@ -148,30 +97,29 @@ export async function runPipeline({ userId, input, ip }) {
         INSERT INTO findings (id, case_id, severity, rule_id, title, detail, recommended_action, evidence, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      for (const f of allFindings) {
-        insFinding.run(uid(), caseId, f.severity, f.ruleId, f.title, f.detail, f.recommendedAction,
-          f.evidence, nowIso());
+      for (const finding of findings) {
+        insFinding.run(uid(), caseId, finding.severity, finding.ruleId, finding.title, finding.detail,
+          finding.recommendedAction, finding.evidence, nowIso());
       }
 
       const insAction = db.prepare(`
         INSERT INTO actions (id, case_id, kind, title, detail, autonomy, status, payload, link, created_at, resolved_at)
         VALUES (?, ?, ?, ?, ?, ?, 'proposed', ?, NULL, ?, NULL)
       `);
-      for (const a of actions) {
-        insAction.run(uid(), caseId, a.kind, a.title, a.detail, a.autonomy,
-          JSON.stringify(a.payload ?? {}), nowIso());
+      for (const action of actions) {
+        insAction.run(uid(), caseId, action.kind, action.title, action.detail, action.autonomy,
+          JSON.stringify(action.payload ?? {}), nowIso());
       }
 
       db.prepare(`
         INSERT INTO audit (user_id, case_id, event, meta, ip, created_at) VALUES (?, ?, 'case.analyzed', ?, ?, ?)
-      `).run(userId, caseId, JSON.stringify({
-        engine: reasoning.engine,
-        risk: safety.riskLevel,
-        escalated: safety.escalated,
-        findings: allFindings.length,
-        latencyMs: Date.now() - started,
-        injectedPhrasesBlocked: injection.flags.length,
-      }), ip, nowIso());
+      `).run(
+        userId,
+        caseId,
+        JSON.stringify(analysisAuditMeta({ reasoning, safety, findings, injection, startedAt: started })),
+        ip,
+        nowIso(),
+      );
 
       db.exec('COMMIT');
     } catch (err) {
@@ -190,57 +138,26 @@ export async function runPipeline({ userId, input, ip }) {
 export function getCaseForUser(caseId, userId) {
   const row = db.prepare(`${CASE_SELECT} WHERE id = ? AND user_id = ?`).get(caseId, userId);
   if (!row) return null;
-  const item = mapCase(row);
+
   const extractions = db
     .prepare('SELECT * FROM extractions WHERE case_id = ? ORDER BY position')
     .all(caseId)
-    .map((e) => ({
-      id: e.id,
-      kind: e.kind,
-      label: e.label,
-      value: e.value,
-      confidence: e.confidence,
-      evidence: e.evidence,
-      verified: !!e.verified,
-      note: e.note,
-    }));
+    .map(mapExtraction);
   const findings = db
-    .prepare('SELECT * FROM findings WHERE case_id = ? ORDER BY CASE severity WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'moderate\' THEN 2 ELSE 3 END, title')
+    .prepare(
+      "SELECT * FROM findings WHERE case_id = ? ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END, title",
+    )
     .all(caseId)
-    .map((f) => ({
-      id: f.id,
-      severity: f.severity,
-      ruleId: f.rule_id,
-      title: f.title,
-      detail: f.detail,
-      recommendedAction: f.recommended_action,
-      evidence: f.evidence,
-    }));
+    .map(mapFinding);
   const actions = db
     .prepare('SELECT * FROM actions WHERE case_id = ? ORDER BY autonomy, created_at')
     .all(caseId)
-    .map((a) => ({
-      id: a.id,
-      kind: a.kind,
-      title: a.title,
-      detail: a.detail,
-      autonomy: a.autonomy,
-      status: a.status,
-      payload: a.payload ? JSON.parse(a.payload) : {},
-      link: a.link,
-      createdAt: a.created_at,
-      resolvedAt: a.resolved_at,
-    }));
+    .map(mapAction);
+  const share = db
+    .prepare('SELECT token, expires_at, revoked_at FROM shares WHERE case_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(caseId) ?? null;
 
-  return {
-    ...item,
-    extractions,
-    findings,
-    actions,
-    share: db
-      .prepare('SELECT token, expires_at, revoked_at FROM shares WHERE case_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(caseId) ?? null,
-  };
+  return { ...mapCase(row), extractions, findings, actions, share };
 }
 
 export function listCases(userId, { limit = 20, offset = 0 } = {}) {
@@ -252,22 +169,5 @@ export function listCases(userId, { limit = 20, offset = 0 } = {}) {
     `)
     .all(userId, limit, offset);
   const { total } = db.prepare('SELECT COUNT(*) AS total FROM cases WHERE user_id = ?').get(userId);
-  return {
-    total,
-    cases: rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      channel: r.channel,
-      language: r.language,
-      status: r.status,
-      engine: r.engine,
-      riskLevel: r.risk_level,
-      escalated: !!r.escalated,
-      summary: r.summary,
-      confidence: r.confidence,
-      needsReview: !!r.needs_review,
-      latencyMs: r.latency_ms,
-      createdAt: r.created_at,
-    })),
-  };
+  return { total, cases: rows.map(mapCaseListItem) };
 }

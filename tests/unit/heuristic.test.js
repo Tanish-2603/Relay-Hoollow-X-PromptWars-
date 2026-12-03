@@ -4,9 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { heuristicDraft } from '../../server/ai/heuristic.js';
-import { groundEvidence } from '../../server/ai/verify.js';
-import { DraftSchema } from '../../server/ai/schema.js';
+import { heuristicDraft } from '../../shared/ai/heuristic.js';
+import { groundEvidence } from '../../shared/ai/verify.js';
+import { DraftSchema } from '../../shared/ai/schema.js';
 
 const NOTE = [
   'Discharge note — Patient is a 78-year-old woman with AFib.',

@@ -11,11 +11,6 @@ export function confidence(value, fallback = 0.5) {
   return Math.max(0, Math.min(1, n));
 }
 
-export function truncate(value, max) {
-  const s = String(value ?? '');
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
-}
-
 export class HttpError extends Error {
   constructor(status, code, message) {
     super(message);

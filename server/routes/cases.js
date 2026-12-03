@@ -1,27 +1,14 @@
 import express from 'express';
-import { z } from 'zod';
 import { db, recordAudit } from '../db.js';
 import { authenticate } from '../auth.js';
 import { rateLimit } from '../rateLimit.js';
 import { getCaseForUser, listCases, runPipeline } from '../analysis.js';
 import { HttpError, asyncRoute, nowIso, token as randomToken } from '../util.js';
-import { buildPacket } from '../packet.js';
+import { buildPacket } from '../../shared/packet.js';
+import { analyzeSchema } from '../../shared/schemas.js';
 
 export const casesRouter = express.Router();
 casesRouter.use(authenticate);
-
-const analyzeSchema = z.object({
-  text: z.string().trim().min(20, 'Add at least a sentence or two — 20 characters minimum.').max(20_000, 'Keep the note under 20,000 characters.'),
-  title: z.string().trim().max(90).optional(),
-  channel: z.enum(['text', 'voice', 'photo']).default('text'),
-  locale: z.string().trim().max(40).default('English'),
-  image: z
-    .object({
-      mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
-      data: z.string().max(4_500_000),
-    })
-    .optional(),
-});
 
 /** Client-side OCR fallback: the base64 never gets written to disk or the DB. */
 casesRouter.post(

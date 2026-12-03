@@ -1,7 +1,7 @@
-import { config, aiMode } from '../config.js';
-import { SYSTEM_PROMPT, buildUserPrompt } from './prompts.js';
-import { DraftSchema, GeminiSchema } from './schema.js';
-import { heuristicDraft } from './heuristic.js';
+import { config, aiMode } from './config.js';
+import { SYSTEM_PROMPT, buildUserPrompt } from '../shared/ai/prompts.js';
+import { DraftSchema, GeminiSchema } from '../shared/ai/schema.js';
+import { heuristicDraft } from '../shared/ai/heuristic.js';
 
 const TIMEOUT_MS = 25_000;
 

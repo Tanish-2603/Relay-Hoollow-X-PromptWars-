@@ -8,7 +8,7 @@ import {
   groundEvidence,
   buildExtractions,
   validateClinicalPlausibility,
-} from '../../server/ai/verify.js';
+} from '../../shared/ai/verify.js';
 
 const SOURCE =
   'Mum is 78, on warfarin 5mg nightly. Knee pain so she has been taking ibuprofen 400mg three times a day. Allergy: penicillin (rash).';

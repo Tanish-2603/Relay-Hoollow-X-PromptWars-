@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planActions, emergencyNumber, urgentScript } from '../../server/actions.js';
+import { planActions, emergencyNumber, urgentScript } from '../../shared/actions.js';
 
 const finding = (overrides = {}) => ({
   severity: 'high',

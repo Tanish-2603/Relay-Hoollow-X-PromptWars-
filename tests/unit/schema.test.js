@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DraftSchema } from '../../server/ai/schema.js';
+import { DraftSchema } from '../../shared/ai/schema.js';
 
 const minimal = {
   title: 'Discharge papers',

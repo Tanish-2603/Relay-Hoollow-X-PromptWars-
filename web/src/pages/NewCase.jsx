@@ -32,13 +32,17 @@ export default function NewCase() {
   const recognitionRef = useRef(null);
   const textareaRef = useRef(null);
 
+  /** One place that knows how a sample fills the form. */
+  const applySample = (sample) => {
+    setText(sample.text);
+    setTitle(sample.title);
+    setChannel(sample.channel === 'photo' ? 'text' : sample.channel);
+  };
+
   useEffect(() => {
     const sample = getSample(params.get('sample'));
-    if (sample) {
-      setText(sample.text);
-      setTitle(sample.title);
-      setChannel(sample.channel === 'photo' ? 'text' : sample.channel);
-    }
+    if (sample) applySample(sample);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   useEffect(() => {
@@ -280,9 +284,7 @@ export default function NewCase() {
                     type="button"
                     className="sample-btn"
                     onClick={() => {
-                      setText(sample.text);
-                      setTitle(sample.title);
-                      setChannel(sample.channel === 'photo' ? 'text' : sample.channel);
+                      applySample(sample);
                       setError('');
                     }}
                   >

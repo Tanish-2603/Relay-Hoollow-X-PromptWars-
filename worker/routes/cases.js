@@ -1,25 +1,12 @@
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { HttpError, assertCsrf, rateLimit, requireUser } from '../auth.js';
 import { one, run, nowIso, recordAudit, uid } from '../db.js';
 import { getCaseForUser, listCases, runPipeline } from '../analysis.js';
-import { buildPacket } from '../../server/packet.js';
+import { buildPacket } from '../../shared/packet.js';
 import { ipOf, parsePositive, readJson } from './helpers.js';
+import { analyzeSchema } from '../../shared/schemas.js';
 
 export const caseRoutes = new Hono();
-
-const analyzeSchema = z.object({
-  text: z.string().trim().min(20, 'Add at least a sentence or two — 20 characters minimum.').max(20_000, 'Keep the note under 20,000 characters.'),
-  title: z.string().trim().max(90).optional(),
-  channel: z.enum(['text', 'voice', 'photo']).default('text'),
-  locale: z.string().trim().max(40).default('English'),
-  image: z
-    .object({
-      mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
-      data: z.string().max(4_500_000),
-    })
-    .optional(),
-});
 
 caseRoutes.post('/', async (c) => {
   const user = await requireUser(c.env, c);

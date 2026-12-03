@@ -147,31 +147,3 @@ export function recordAudit({ userId = null, caseId = null, event, meta = null, 
     new Date().toISOString(),
   );
 }
-
-/** Maps a row to the JSON shape the client consumes. */
-export function mapCase(row) {
-  if (!row) return null;
-  return {
-    id: row.id,
-    title: row.title,
-    channel: row.channel,
-    language: row.language,
-    rawInput: row.raw_input,
-    status: row.status,
-    engine: row.engine,
-    model: row.model,
-    latencyMs: row.latency_ms,
-    aiIntent: row.ai_intent,
-    riskLevel: row.risk_level,
-    decisionReason: row.decision_reason,
-    escalated: !!row.escalated,
-    summary: row.summary,
-    patient: row.patient_json ? JSON.parse(row.patient_json) : null,
-    confidence: row.confidence,
-    needsReview: !!row.needs_review,
-    injectionFlags: row.injection_flags ? JSON.parse(row.injection_flags) : [],
-    error: row.error,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}

@@ -1,5 +1,4 @@
 import express from 'express';
-import { z } from 'zod';
 import { db, recordAudit } from '../db.js';
 import {
   authenticate, clearAuthCookies, createSession, csrfGuard, hashPassword, issueCsrf,
@@ -9,28 +8,9 @@ import {
 import { rateLimit } from '../rateLimit.js';
 import { config } from '../config.js';
 import { HttpError, asyncRoute, nowIso } from '../util.js';
+import { loginSchema, onboardingSchema, passwordChangeSchema, signupSchema } from '../../shared/schemas.js';
 
 export const authRouter = express.Router();
-
-const ROLES = ['patient', 'caregiver', 'clinician'];
-const password = z
-  .string()
-  .min(10, 'Use at least 10 characters.')
-  .max(200, 'Password is too long.')
-  .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), 'Include at least one letter and one number.');
-
-const signupSchema = z.object({
-  name: z.string().trim().min(2, 'Tell us your name.').max(60),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200),
-  password,
-  role: z.enum(ROLES).default('patient'),
-  locale: z.string().trim().max(40).default('English'),
-});
-
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200),
-  password: z.string().min(1, 'Enter your password.').max(200),
-});
 
 /** Issues the CSRF cookie + returns the current session, or null. */
 authRouter.get('/session', (req, res) => {
@@ -101,11 +81,7 @@ authRouter.post(
   authenticate,
   csrfGuard,
   asyncRoute(async (req, res) => {
-    const schema = z.object({
-      role: z.enum(ROLES),
-      locale: z.string().trim().min(2).max(40),
-    });
-    const { role, locale } = schema.parse(req.body);
+    const { role, locale } = onboardingSchema.parse(req.body);
     db.prepare('UPDATE users SET role = ?, locale = ?, onboarded_at = ? WHERE id = ?')
       .run(role, locale, nowIso(), req.user.id);
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
@@ -120,8 +96,7 @@ authRouter.post(
   csrfGuard,
   rateLimit({ name: 'password', max: 6, windowMs: 15 * 60_000 }),
   asyncRoute(async (req, res) => {
-    const schema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: password });
-    const { currentPassword, newPassword } = schema.parse(req.body);
+    const { currentPassword, newPassword } = passwordChangeSchema.parse(req.body);
     await verifyCredentials(req.user.email, currentPassword);
     const hash = await hashPassword(newPassword);
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, req.user.id);
